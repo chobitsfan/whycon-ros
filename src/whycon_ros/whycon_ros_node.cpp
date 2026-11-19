@@ -146,7 +146,7 @@ void CWhyconROSNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr
         // without identification every ID is -1, so fall back to the detection index to keep IDs unique
         marker.id = identify_ ? detection.seg.ID : static_cast<int>(i);
         marker.type = visualization_msgs::msg::Marker::SPHERE;
-        marker.action = visualization_msgs::msg::Marker::MODIFY;
+        marker.action = visualization_msgs::msg::Marker::ADD;
 
         marker.pose.position.x = detection.obj.x;
         marker.pose.position.y = detection.obj.y;
@@ -156,12 +156,12 @@ void CWhyconROSNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr
         marker.pose.orientation.z = detection.obj.qz;
         marker.pose.orientation.w = detection.obj.qw;
 
-        marker.scale.x = 0.01;  // meters
-        marker.scale.y = circle_diameter_;
-        marker.scale.z = circle_diameter_;
-        marker.color.r = 0.0;
+        marker.scale.x = 0.2;
+        marker.scale.y = 0.2;
+        marker.scale.z = 0.2;
+        marker.color.r = 1.0;
         marker.color.g = 1.0;
-        marker.color.b = 0.0;
+        marker.color.b = 1.0;
         marker.color.a = 1.0;
         marker.lifetime = rclcpp::Duration::from_seconds(0.1);
         marker.frame_locked = true;
@@ -218,7 +218,7 @@ CWhyconROSNode::CWhyconROSNode() :
     rclcpp::Node("whycon")
 {
     // start-up parameters
-    std::string camera_calib = declare_parameter("camera_calib", std::string(""),
+    std::string camera_calib = declare_parameter("camera_calib", std::string("etc/camera.csv"),
         describe("CSV file with 'fx, fy, cx, cy' on line 1 and 'k1, k2, p1, p2, k3' on line 2", true));
     use_gui_ = declare_parameter("use_gui", false, describe("Publish processed_image with drawn detections", true));
     publish_tf_ = declare_parameter("pub_tf", false, describe("Publish TF from camera to marker frames", true));
@@ -232,7 +232,7 @@ CWhyconROSNode::CWhyconROSNode() :
 
     // runtime-tunable parameters (formerly dynamic_reconfigure)
     declare_parameter("identify", true, describe("Whether to identify IDs"));
-    circle_diameter_ = declare_parameter("circle_diameter", 0.1556, describe("Marker's outer diameter [m]", 0.0, 100.0));
+    circle_diameter_ = declare_parameter("circle_diameter", 0.078, describe("Marker's outer diameter [m]", 0.0, 100.0));
     int num_markers = declare_parameter("num_markers", 5, describe("Number of markers to track", 0, 1000));
     declare_parameter("min_size", 30, describe("Min size of marker [px]", 10, 1000));
     declare_parameter("field_length", 1.0, describe("Distance of markers in x-axis in custom coordinate system", 0.0, 100.0));
@@ -248,7 +248,7 @@ CWhyconROSNode::CWhyconROSNode() :
     loadCameraCalib(camera_calib);
 
     int default_width = 640;
-    int default_height = 480;
+    int default_height = 400;
     image_ = new whycon::CRawImage(default_width, default_height, 1);
     whycon_.init(circle_diameter_, use_gui_, id_bits, id_samples, hamming_dist, num_markers, default_width, default_height);
     whycon_.updateCameraInfo(intrinsic_mat_, distortion_coeffs_);
@@ -290,10 +290,10 @@ CWhyconROSNode::CWhyconROSNode() :
     }
 
     // advertise markers and GUI visualization, subscribe to the camera
-    markers_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("markers", 1);
+    markers_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("markers", rclcpp::QoS(1).best_effort());
     if(use_gui_)
         img_pub_ = create_publisher<sensor_msgs::msg::Image>("processed_image", 1);
-    img_sub_ = create_subscription<sensor_msgs::msg::Image>("mono_left", rclcpp::SensorDataQoS(),
+    img_sub_ = create_subscription<sensor_msgs::msg::Image>("mono_left", rclcpp::QoS(1).best_effort(),
         std::bind(&CWhyconROSNode::imageCallback, this, std::placeholders::_1));
 }
 
