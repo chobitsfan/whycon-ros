@@ -108,6 +108,7 @@ void CWhyconROSNode::updateConfiguration()
 
 void CWhyconROSNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr msg)
 {
+    auto t_now = this->get_clock()->now();
     if(msg->encoding != "mono8" && msg->encoding != "8UC1")
     {
         RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000,
@@ -141,7 +142,8 @@ void CWhyconROSNode::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr
         const whycon::SMarker &detection = whycon_detections_[i];
 
         visualization_msgs::msg::Marker marker;
-        marker.header = msg->header;
+        marker.header.frame_id = "body";
+        marker.header.stamp = t_now;
         marker.ns = "whycon";
         // without identification every ID is -1, so fall back to the detection index to keep IDs unique
         marker.id = identify_ ? detection.seg.ID : static_cast<int>(i);
