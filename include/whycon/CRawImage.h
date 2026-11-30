@@ -10,37 +10,33 @@
 namespace whycon
 {
 
+/* 8-bit single channel (mono8) image with tightly packed rows */
 class CRawImage
 {
 
 public:
 
-  CRawImage(int width, int height, int bpp);
+  CRawImage(int width, int height);
 
   ~CRawImage();
 
-  void updateImage(unsigned char* new_data, int width, int height, int bpp);
+  void updateImage(const unsigned char* new_data, int width, int height);
 
   void drawTimeStats(int eval_time, int num_markers);
 
-  void drawStats(SMarker &marker, bool trans_2D);
+  void drawStats(SMarker &marker);
 
-  void drawGuideCalibration(int calib_num, float dim_x, float dim_y);
-
-
-
-  void plotLine(int x, int y);
-
-  void plotCenter();
-
-  double getOverallBrightness(bool upperHalf);
-  
   int width_;      // image width
   int height_;     // image height
-  int size_;       // image size = width * height * bpp
-  int bpp_;        // image bits per pixel
+  int size_;       // image size = width * height
 
   unsigned char* data_;  // image buffer
+
+private:
+
+  // owns data_, not copyable
+  CRawImage(const CRawImage&);
+  CRawImage& operator=(const CRawImage&);
 };
 
 }

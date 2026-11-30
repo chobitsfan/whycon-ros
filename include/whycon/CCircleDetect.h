@@ -63,7 +63,6 @@ class CCircleDetect {
 
         int debug;                  // debug level
         bool draw_, lastTrackOK;     // flags to draw results - used for debugging
-        bool localSearch;           // used when selecting the circle by mouse click
         bool identify;              // attempt to identify segments
 
     private:
@@ -92,7 +91,6 @@ class CCircleDetect {
         bool enableCorrections;
 
         int ID;
-        int step;
         SSegment inner;
         SSegment outer;
         float outerAreaRatio, innerAreaRatio, areasRatio;
@@ -105,8 +103,8 @@ class CCircleDetect {
         bool ownBuffer;
         // static int *buffer;
         // static int *queue;
-        static std::unique_ptr<int> buffer;
-        static std::unique_ptr<int> queue;
+        static std::unique_ptr<int[]> buffer;
+        static std::unique_ptr<int[]> queue;
         // static int *mask;
         // static int maskNum;
         float idx[MAX_PATTERNS];

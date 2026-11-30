@@ -32,68 +32,77 @@ If you decide to use this software for your research, please cite <i>WhyCon</i> 
 
 -----
 
-### Setting up WhyCon in ROS
+### Setting up WhyCon
 
-#### Quick setup for initial testing
+#### Build
 
-0. Have ROS Noetic and appropriate camera driver installed. Also have a <a href="http://wiki.ros.org/camera_calibration/Tutorials/MonocularCalibration">calibrated camera</a> with distortion model "plumb bob".
-0. Make sure your camera is running, e.g., run <i>roslaunch</i> usb_cam_test.launch of the usb_cam package:
+Requires a C++11 compiler, CMake and OpenCV. ROS is not needed.
 ```
-roslaunch usb_cam usb_cam-test.launch
-``` 
-0. Check the required <a href="#dependencies">libraries</a>
-0. Download the code from GitHub into a catkin workspace.
-0. Compile the code - just type `catkin_make` in workspace directory.
-0. Source setup script in package directory into shell enviroment e.g. `source devel/setup.bash`
-0. Download, resize and print one circular <a href="id/test.pdf">pattern</a> - you have the pattern also in the <i>id/test.pdf</i> file.
-0. Run code by <i>roslaunch</i> and remap subsribed camera topics either on start up through arguments, e.g.,
+cmake -S . -B build
+cmake --build build -j
 ```
-roslaunch whycon whycon-test.launch cam_info:=/usb_cam/camera_info cam_raw:=/usb_cam/image_raw
+The result is a single executable `build/whycon`, its source is <a href="src/whycon_c/main.cpp">src/whycon_c/main.cpp</a>.
+
+#### Run
+
 ```
-or rewrite file <a href="launch/whycon.launch">whycon.launch</a> so default values of tags <i>arg</i> called <i>cam_info</i> and <i>cam_raw</i> will match topics <i>camera_info</i> and <i>image_raw</i>. Then it's just
+./build/whycon [options] <camera.csv> <input.pgm> <output.pgm>
 ```
-roslaunch whycon whycon-test.launch
+e.g.
 ```
-0. If using patterns with encoded ID keep the option <i>identify</i> turned on in <i>rqt_reconfigure</i> and if without ID, then turn it off!!!
-0. You can dynamically change the parameters in <i>rqt_reconfigure</i>.
+./build/whycon --circle_diameter 0.122 --id_bits 4 etc/camera.csv input.pgm output.pgm
+```
+
+- `camera.csv` - camera intrinsics and distortion coefficients ("plumb bob" model), two lines, see <a href="etc/camera.csv">etc/camera.csv</a>. The values in that file are placeholders, replace them with those of your camera.
+```
+fx, fy, cx, cy
+k1, k2, p1, p2, k3
+```
+- `input.pgm` - 8-bit grayscale (mono8) image, binary PGM (`P5`, max value 255), raw without distortion correction
+- `output.pgm` - the same image with drawn detections, mono8 PGM. Position (x, y, z) is drawn below each marker, ID and Euler angles (roll, pitch, yaw) on the line below it. The white inside of each detected marker is filled black.
+
+If using patterns without encoded ID, use the option `--no_identify`!
+
+#### Options
+
+| Option | Default | Description |
+| ------ | ------- | ----------- |
+| `--circle_diameter <m>` | 0.122 | outer diameter of the black circle, measure your printed marker, distances scale with it |
+| `--id_bits <n>` | 4 | number of ID bits, has to match the generated tags |
+| `--id_samples <n>` | 360 | number of samples to identify ID |
+| `--hamming_dist <n>` | 1 | Hamming distance of ID code, has to match the generated tags |
+| `--num_markers <n>` | 5 | max number of markers to detect |
+| `--min_size <px>` | 30 | min size of marker |
+| `--initial_circularity_tolerance <%>` | 100 | initial circularity test tolerance |
+| `--final_circularity_tolerance <%>` | 2 | final circularity test tolerance |
+| `--area_ratio_tolerance <%>` | 40 | tolerance of black and white area ratios |
+| `--center_distance_tolerance_ratio <%>` | 10 | concentricity test ratio |
+| `--center_distance_tolerance_abs <px>` | 5 | concentricity test absolute |
+| `--no_identify` | | markers without ID |
+| `--draw_segments` | | paint detected rings white in the output image |
+
+#### Output
+
+Detections are printed to the standard output as CSV with a header line, one marker per line:
+```
+id,u,v,size,x,y,z,qx,qy,qz,qw,roll,pitch,yaw,angle
+```
+- `id` - ID of the pattern, 0 if the code is not valid, -1 with `--no_identify`
+- `u`, `v` - centre of the marker in the image [px]
+- `size` - size of the segment [px]
+- `x`, `y`, `z` - position in the camera frame [m], x forward, y left, z up
+- `qx`, `qy`, `qz`, `qw` - orientation as quaternion
+- `roll`, `pitch`, `yaw` - orientation as Euler angles [rad]
+- `angle` - rotation around the surface normal of the marker [rad]
+
+The exit code is 0 on success (even if there is no marker in the image), 1 if a file cannot be read or written and 2 on invalid arguments.
 
 #### Generating tags with ID
 
 1. see [whycode-gen](https://github.com/jiriUlr/whycode-gen)
 2. Run `./whycon-id-gen` followed by a number of bits and it will create tags in the working directory.
 3. Other program parameters are specified in help `./whycon-id-gen -h`
-4. Number of ID bits has to be then passed to whycon on start up. The default value can be set in the launch file.
-```
-roslaunch whycon whycon.launch [...] id_bits:=...
-```
-5. Other ID parameters are treated the same way. ID samples as `id_samples:=...` and Hamming distance as `hamming_dist:=...`
-
-#### Setting up the coordinate system
-
-1. If you have resized the markers (their default size is 122mm), then adjust their diameter in the <i>rqt_reconfigure</i>.
-2. Print additional four circular <a href="id/test.pdf">markers</a> and place to the corners of your (reclangular) operational space.
-3. Position and fixate your camera so that it has all four circles in it's field of view.
-4. Run whycon and modify the dimensions of the operation space in the <i>rqt_reconfigure</i> - the system will now assume that the four markers are at positions [0,0],[fieldLength,0], [0,fieldWidth],[fieldLength,fieldWidth].
-5. Start autocalibration or manual calibration through GUI or through rosservice tool.
-
-#### GUI key binding
-
-- see [rqt-whycon-ros](https://github.com/jiriUlr/rqt-whycon-ros)
-
-#### Topics
-##### Published
-1. /whycon_ros/markers - you can find its header files in <a href="msg/">msg</a> folder
-   - Header header
-   - whycon_ros/Marker[] markers
-     - float32 u                        # camera coordinate
-     - float32 v                        # camera coordinate
-     - int32 size                       # size of the segment in pixels
-     - int8 id                          # ID of pattern
-     - geometry_msgs/Pose position      # position with quaternion as orientation
-     - geometry_msgs/Vector3 rotation   # vector of Euler angles - pitch, roll, yaw
-##### Subscribed
-1. /&lt;camera&gt;/camera_info - camera matrix and distortion coeffs
-2. /&lt;camera&gt;/image_raw - raw image data without correction
+4. Number of ID bits has to be then passed to whycon as `--id_bits`, the Hamming distance as `--hamming_dist`.
 
 #### Some additional remarks
 
@@ -106,8 +115,7 @@ Please, see the <a href="LICENSE">LICENSE</a> file.
 
 ### <a name="dependencies">Dependencies</a>
 
-- OpenCV
-- ROS basic packages (see <a href="package.xml">package.xml</a>)
+- OpenCV (modules core, imgproc and calib3d)
 
 ### References
 1. J. Ulrich, A. Alsayed et al.: **[Towards fast fiducial marker with full 6 DOF pose estimation](https://dl.acm.org/doi/abs/10.1145/3477314.3507043)**. Symposium on Applied Computing, 2022. [[bibtex](https://gist.github.com/jiriUlr/7d333e90c43e6b41c79e5150c7a59267)].

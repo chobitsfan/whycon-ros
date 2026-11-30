@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include "whycon/CCircleDetect.h"
 
 #define min(a,b) ((a) < (b) ? (a) : (b))
@@ -10,8 +11,8 @@ namespace whycon
 // int* CCircleDetect::buffer = NULL;
 // int* CCircleDetect::queue = NULL;
 
-std::unique_ptr<int> CCircleDetect::buffer = std::unique_ptr<int>();
-std::unique_ptr<int> CCircleDetect::queue = std::unique_ptr<int>();
+std::unique_ptr<int[]> CCircleDetect::buffer;
+std::unique_ptr<int[]> CCircleDetect::queue;
 
 
 
@@ -26,8 +27,11 @@ CCircleDetect::CCircleDetect(int wi, int he, bool id, int bits, int samples, boo
     trans_(trans),
     decoder_(decoder)
 {
-    step = -1;
     ID = -1;
+    inner = outer = SSegment();
+    outer.ID = -1;
+    tracked_object = STrackedObject();
+    queueStart = queueEnd = queueOldStart = 0;
     enableCorrections = false;
     lastTrackOK = false;
     debug = false;
@@ -51,9 +55,9 @@ CCircleDetect::CCircleDetect(int wi, int he, bool id, int bits, int samples, boo
         ownBuffer = true;
         // buffer = (int*)malloc(len * sizeof (int));
         // queue = (int*)malloc(len * sizeof (int));
-        buffer.reset((int*)malloc(len * sizeof (int)));
-        queue.reset((int*)malloc(len * sizeof (int)));
-        SSegment dummy;
+        buffer.reset(new int[len]);
+        queue.reset(new int[len]);
+        SSegment dummy = SSegment();
         bufferCleanup(dummy);
     }
     diameterRatio = 33.0 / 70.0; //inner vs. outer circle diameter
@@ -84,9 +88,9 @@ void CCircleDetect::adjustDimensions(int wi, int he)
     // free(queue);
     // buffer = (int*)malloc(len * sizeof (int));
     // queue = (int*)malloc(len * sizeof (int));
-    buffer.reset((int*)malloc(len * sizeof (int)));
-    queue.reset((int*)malloc(len * sizeof (int)));
-    SSegment dummy;
+    buffer.reset(new int[len]);
+    queue.reset(new int[len]);
+    SSegment dummy = SSegment();
     bufferCleanup(dummy);
 }
 
@@ -142,7 +146,7 @@ bool CCircleDetect::examineSegment(CRawImage *image, SSegment *segmen, int ii, f
         pos = position + 1;
         if (buffer.get()[pos] == 0)
         {
-            ptr = &image->data_[pos * step];
+            ptr = &image->data_[pos];
             buffer.get()[pos] = (ptr[0] > threshold) - 2;
         }
         if (buffer.get()[pos] == type)
@@ -154,7 +158,7 @@ bool CCircleDetect::examineSegment(CRawImage *image, SSegment *segmen, int ii, f
         pos = position - 1;
         if (buffer.get()[pos] == 0)
         {
-            ptr = &image->data_[pos * step];
+            ptr = &image->data_[pos];
             buffer.get()[pos] = (ptr[0] > threshold) - 2;
         }
         if (buffer.get()[pos] == type)
@@ -166,7 +170,7 @@ bool CCircleDetect::examineSegment(CRawImage *image, SSegment *segmen, int ii, f
         pos = position - width;
         if (buffer.get()[pos] == 0)
         {
-            ptr = &image->data_[pos * step];
+            ptr = &image->data_[pos];
             buffer.get()[pos] = (ptr[0] > threshold) - 2;
         }
         if (buffer.get()[pos] == type)
@@ -178,7 +182,7 @@ bool CCircleDetect::examineSegment(CRawImage *image, SSegment *segmen, int ii, f
         pos = position + width;
         if (buffer.get()[pos] == 0)
         {
-            ptr = &image->data_[pos * step];
+            ptr = &image->data_[pos];
             buffer.get()[pos] = (ptr[0] > threshold) - 2;
         }
         if (buffer.get()[pos] == type)
@@ -213,7 +217,7 @@ bool CCircleDetect::examineSegment(CRawImage *image, SSegment *segmen, int ii, f
             for (int p = queueOldStart; p < queueEnd; p++)
             {
                 pos = queue.get()[p];
-                segmen->mean += image->data_[pos * step];
+                segmen->mean += image->data_[pos];
             }
             segmen->mean = segmen->mean / segmen->size;
             result = true;
@@ -293,6 +297,8 @@ SSegment CCircleDetect::calcSegment(SSegment segment, int size, long int x, long
 SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
 {
     numSegments = 0;
+    queueStart = queueEnd = queueOldStart = 0;
+    outer.valid = inner.valid = false;  // do not report the previous result if there is nothing to examine
     int pos = 0;
     int ii = 0;
     int start = 0;
@@ -303,7 +309,6 @@ SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
         adjustDimensions(image->width_, image->height_);
         init.valid = false;
     }
-    step = image->bpp_;
 
     //bufferCleanup(init);
     if (init.valid && track)
@@ -315,7 +320,7 @@ SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
     {
         if (buffer.get()[ii] == 0)
         {
-            ptr = &image->data_[ii * step];
+            ptr = &image->data_[ii];
             if (ptr[0] < threshold) buffer.get()[ii] = -2;
         }
         if (buffer.get()[ii] == -2)
@@ -329,7 +334,7 @@ SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
                 pos = outer.y * image->width_ + outer.x;
                 if (buffer.get()[pos] == 0)
                 {
-                    ptr = &image->data_[pos * step];
+                    ptr = &image->data_[pos];
                     buffer.get()[pos]= (ptr[0] >= threshold) - 2;
                 }   
                 if (buffer.get()[pos] == -1)
@@ -542,7 +547,6 @@ SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
         }
 
         trans_->calcOrientation(tracked_object);
-        trans_->transformCoordinates(tracked_object);
     }
 
     // drawing results 
@@ -551,39 +555,31 @@ SMarker CCircleDetect::findSegment(CRawImage* image, SSegment init)
         for (int p = queueOldStart; p < queueEnd; p++)
         {
             pos = queue.get()[p];
-            image->data_[step * pos + 0] = 0;
-            image->data_[step * pos + 1] = 0;
-            image->data_[step * pos + 2] = 0;
+            image->data_[pos] = 0;
         }
     }
 
-    if (draw_)
+    if (draw_ && outer.valid)
     {
         if (init.valid || track || lastTrackOK)
         {
             for (int p = 0; p < queueOldStart; p++)
             {
                 pos = queue.get()[p];
-                image->data_[step * pos + 0] = 255;
-                image->data_[step * pos + 1] = 255;
-                image->data_[step * pos + 2] = 200;
+                image->data_[pos] = 255;
             }
             if(debug)
             {
                 pos = ((int)outer.x + ((int)outer.y) * image->width_);
                 if (pos > 0 && pos < image->width_ * image->height_)
                 {
-                    image->data_[step * pos + 0] = 255;
-                    image->data_[step * pos + 1] = 0;
-                    image->data_[step * pos + 2] = 0;
+                    image->data_[pos] = 0;
                 }
 
                 pos = ((int)inner.x + ((int)inner.y) * image->width_);
                 if (pos > 0 && pos < image->width_ * image->height_)
                 {
-                    image->data_[step * pos + 0] = 0;
-                    image->data_[step * pos + 1] = 255;
-                    image->data_[step * pos + 2] = 0;
+                    image->data_[pos] = 255;
                 }
             }
         }
@@ -644,7 +640,8 @@ bool CCircleDetect::ambiguityAndObtainCode(CRawImage *image)
         {
             x[i][a] = tmp[i].x+(tmp[i].m0*cos((float)a/idSamples*2*M_PI)*tmp[i].v0+tmp[i].m1*sin((float)a/idSamples*2*M_PI)*tmp[i].v1)*2.0;
             y[i][a] = tmp[i].y+(tmp[i].m0*cos((float)a/idSamples*2*M_PI)*tmp[i].v1-tmp[i].m1*sin((float)a/idSamples*2*M_PI)*tmp[i].v0)*2.0;
-            if(x[i][a] < 0 || image->width_ <= x[i][a] || y[i][a] < 0 || image->height_ <= y[i][a])
+            // bilinear interpolation reads the next column and row as well, negated to reject NaN too
+            if(!(x[i][a] >= 0 && x[i][a] < image->width_ - 1 && y[i][a] >= 0 && y[i][a] < image->height_ - 1))
             {
                 return false;
             }
@@ -663,9 +660,7 @@ bool CCircleDetect::ambiguityAndObtainCode(CRawImage *image)
             pos = (px+py*image->width_);
 
             /*detection from the image*/
-            signal[i][a]  = ptr[(pos+0)*step+0]*(1-gx)*(1-gy)+ptr[(pos+1)*step+0]*gx*(1-gy)+ptr[(pos+image->width_)*step+0]*(1-gx)*gy+ptr[step*(pos+image->width_+1)+0]*gx*gy;
-            signal[i][a] += ptr[(pos+0)*step+1]*(1-gx)*(1-gy)+ptr[(pos+1)*step+1]*gx*(1-gy)+ptr[(pos+image->width_)*step+1]*(1-gx)*gy+ptr[step*(pos+image->width_+1)+1]*gx*gy;
-            signal[i][a] += ptr[(pos+0)*step+2]*(1-gx)*(1-gy)+ptr[(pos+1)*step+2]*gx*(1-gy)+ptr[(pos+image->width_)*step+2]*(1-gx)*gy+ptr[step*(pos+image->width_+1)+2]*gx*gy;
+            signal[i][a] = ptr[pos]*(1-gx)*(1-gy)+ptr[pos+1]*gx*(1-gy)+ptr[pos+image->width_]*(1-gx)*gy+ptr[pos+image->width_+1]*gx*gy;
         }
 
         //binarize the signal
@@ -774,16 +769,7 @@ bool CCircleDetect::ambiguityAndObtainCode(CRawImage *image)
         pos = ((int)x[segIdx][a] + ((int)y[segIdx][a]) * image->width_);
         if (pos > 0 && pos < image->width_ * image->height_)
         {
-            if(image->bpp_ == 3)
-            {
-                image->data_[step * pos + 0] = 0;
-                image->data_[step * pos + 1] = (unsigned char)(255.0 * a / idSamples);
-                image->data_[step * pos + 2] = 0;
-            }
-            else if(image->bpp_ == 1)
-            {
-                image->data_[step * pos] = (unsigned char)(255.0 * a / idSamples);
-            }
+            image->data_[pos] = (unsigned char)(255.0 * a / idSamples);
         }
     }
 

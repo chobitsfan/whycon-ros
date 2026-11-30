@@ -2,13 +2,14 @@
  * File name: CTransformation.h
  * Date:      2014
  * Author:   Tom Krajnik, Matias Nitsche
- * Description: Transforms detected ellipse position and dimensions to arbitrary 3D or 2D coordinate frame. The method is described in Chapter 4 of the article [1].
+ * Description: Transforms detected ellipse position and dimensions to the camera-centric 3D coordinate frame. The method is described in Chapter 4 of the article [1].
  * Licence: if you use this class for your research, please cite [1].
  * References: [1] Krajnik, Nitsche et al.: A practical multirobot localization system. Journal of Intelligent and Robotic Systems, 2014.
  */
 
 #include <cstdio>
 #include <cmath>
+#include <opencv2/calib3d.hpp>
 
 #include "whycon/CTransformation.h"
 
@@ -16,8 +17,7 @@ namespace whycon
 {
 
 CTransformation::CTransformation(float circle_diam) :
-    transform_type_(TRANSFORM_NONE)
-    , circle_diameter_(circle_diam)
+    circle_diameter_(circle_diam)
     , intrinsic_mat_(cv::Mat::eye(3,3, CV_32FC1))
     , distortion_coeffs_(cv::Mat::zeros(1,5, CV_32FC1))
 {
@@ -25,23 +25,6 @@ CTransformation::CTransformation(float circle_diam) :
 
 CTransformation::~CTransformation()
 {
-}
-
-void CTransformation::setTransformType(const ETransformType trans_type)
-{
-    if(calibrated_ || trans_type == TRANSFORM_NONE)
-    {
-        transform_type_ = trans_type;
-    }
-    else
-    {
-        throw std::runtime_error("Calibrated coordinate system is not avaiable. Either load it or create it.");
-    }
-}
-
-ETransformType CTransformation::getTransformType()
-{
-    return transform_type_;
 }
 
 void CTransformation::setCircleDiameter(const float circle_diam)
@@ -89,291 +72,6 @@ void CTransformation::transformXY(float &x, float &y)
 
     x = result.at<float>(0);
     y = result.at<float>(1);
-}
-
-void CTransformation::transform2D(STrackedObject &o)
-{
-    // transformation of position
-    float x = hom_[0] * (-o.y / o.x) + hom_[1] * (-o.z / o.x) + hom_[2];
-    float y = hom_[3] * (-o.y / o.x) + hom_[4] * (-o.z / o.x) + hom_[5];
-    float z = hom_[6] * (-o.y / o.x) + hom_[7] * (-o.z / o.x) + hom_[8];
-
-    o.x = x / z;
-    o.y = y / z;
-    o.z = 0.0;
-
-    // zeroing normal because there's no need for it in 2D
-    o.n0 = 0.0;
-    o.n1 = 0.0;
-    o.n2 = 0.0;
-}
-
-void CTransformation::transform3D(STrackedObject &o, const int num)
-{
-    /* [3] = {x, y, z} */
-    float t[3];
-    float n[3];
-    float final_t[3] = {0.0, 0.0, 0.0};
-    float final_n[3] = {0.0, 0.0, 0.0};
-    float result_t[3];
-    float result_n[3];
-    float str_t;
-    float str_n;
-    float str_all_t = 0.0;
-    float str_all_n = 0.0;
-
-    for (int i = 0; i < num; i++)
-    {
-        // transformation of position
-        t[0] = o.x - D3transform_[i].orig[0];
-        t[1] = o.y - D3transform_[i].orig[1];
-        t[2] = o.z - D3transform_[i].orig[2];
-
-        result_t[0] = D3transform_[i].simlar[0] * t[0] + D3transform_[i].simlar[1] * t[1] + D3transform_[i].simlar[2] * t[2];
-        result_t[1] = D3transform_[i].simlar[3] * t[0] + D3transform_[i].simlar[4] * t[1] + D3transform_[i].simlar[5] * t[2];
-        result_t[2] = D3transform_[i].simlar[6] * t[0] + D3transform_[i].simlar[7] * t[1] + D3transform_[i].simlar[8] * t[2];
-        
-        result_t[0] = (i % 2) * grid_dim_x_ + (1 - (i % 2) * 2) * result_t[0];
-        result_t[1] = (i / 2) * grid_dim_y_ + (1 - (i / 2) * 2) * result_t[1];
-        if (i == 0 || i == 3)
-            result_t[2] = -result_t[2];
-
-        str_t = 1.0 / (t[0] * t[0] + t[1] * t[1] + t[2] * t[2] + 0.01);
-
-        final_t[0] += str_t * result_t[0];
-        final_t[1] += str_t * result_t[1];
-        final_t[2] += str_t * result_t[2];
-        str_all_t += str_t;
-        // std::printf("UUU t: %f %f %f %f\n", result_t[0], result_t[1], result_t[2], str_t);
-
-        // transformation of normal
-        n[0] = o.n0 - D3transform_[i].orig[0];
-        n[1] = o.n1 - D3transform_[i].orig[1];
-        n[2] = o.n2 - D3transform_[i].orig[2];
-
-        result_n[0] = D3transform_[i].simlar[0] * n[0] + D3transform_[i].simlar[1] * n[1] + D3transform_[i].simlar[2] * n[2];
-        result_n[1] = D3transform_[i].simlar[3] * n[0] + D3transform_[i].simlar[4] * n[1] + D3transform_[i].simlar[5] * n[2];
-        result_n[2] = D3transform_[i].simlar[6] * n[0] + D3transform_[i].simlar[7] * n[1] + D3transform_[i].simlar[8] * n[2];
-
-        result_n[0] = (i % 2) * grid_dim_x_ + (1 - (i % 2) * 2) * result_n[0];
-        result_n[1] = (i / 2) * grid_dim_y_ + (1 - (i / 2) * 2) * result_n[1];
-        if (i == 0 || i == 3)
-            result_n[2] = -result_n[2];
-
-        str_n = 1.0 / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 0.01);
-
-        final_n[0] += str_n * result_n[0];
-        final_n[1] += str_n * result_n[1];
-        final_n[2] += str_n * result_n[2];
-        str_all_n += str_n;
-        // std::printf("UUU n: %f %f %f %f\n", result_n[0], result_n[1], result_n[2], str_n);
-    }
-
-    // mean of position
-    o.x = final_t[0] / str_all_t;
-    o.y = final_t[1] / str_all_t;
-    o.z = final_t[2] / str_all_t;
-
-    // mean of normal
-    o.n0 = final_n[0] / str_all_n;
-    o.n1 = final_n[1] / str_all_n;
-    o.n2 = final_n[2] / str_all_n;
-}
-
-void CTransformation::loadCalibration(const std::string &str)
-{
-    try
-    {
-        cv::FileStorage fs(str, cv::FileStorage::READ);
-        if(!fs.isOpened())
-            throw std::runtime_error("Could not open/load calibration file. " + str);
-
-        fs["dim_x"] >> grid_dim_x_;
-        fs["dim_y"] >> grid_dim_y_;
-
-        cv::Mat hom_tmp(3, 3, CV_32FC1);
-        fs["hom"] >> hom_tmp;
-        for(int i = 0; i < 3; i++)
-        {
-            for(int j = 0; j < 3; j++)
-                hom_[3 * i + j] = hom_tmp.at<float>(i, j);
-        }
-
-        for(int k = 0; k < 4; k++)
-        {
-            cv::Mat offset_tmp(3, 1, CV_32FC1);
-            fs["offset_" + std::to_string(k)] >> offset_tmp;
-            for(int i = 0; i < 3; i++)
-                D3transform_[k].orig[i] = offset_tmp.at<float>(i);
-
-            cv::Mat simlar_tmp(3, 3, CV_32FC1);
-            fs["simlar_" + std::to_string(k)] >> simlar_tmp;
-            for(int i = 0; i < 3; i++)
-            {
-                for(int j = 0; j < 3; j++)
-                    D3transform_[k].simlar[3 * i + j] = simlar_tmp.at<float>(i, j);
-            }
-        }
-
-        fs.release();
-        calibrated_ = true;
-    }
-    catch(const std::exception& e)
-    {
-        throw;
-    }
-}
-
-void CTransformation::saveCalibration(const std::string &str)
-{
-    try
-    {
-        cv::FileStorage fs(str, cv::FileStorage::WRITE);
-        if(!fs.isOpened())
-            throw std::runtime_error("Could not open/create calibration file. " + str);
-
-        fs.writeComment("Dimensions");
-        fs << "dim_x" << grid_dim_x_;
-        fs << "dim_y" << grid_dim_y_;
-        fs.writeComment("2D calibration");
-        fs << "hom" << cv::Mat(3, 3, CV_32FC1, hom_);
-        fs.writeComment("3D calibration");
-
-        for (int k = 0; k < 4; k++)
-        {
-            fs.writeComment("D3transform " + std::to_string(k));
-            fs << "offset_" + std::to_string(k) << cv::Mat(3, 1, CV_32FC1, D3transform_[k].orig);
-            fs << "simlar_" + std::to_string(k) << cv::Mat(3, 3, CV_32FC1, D3transform_[k].simlar);
-        }
-
-        fs.release();
-    }
-    catch(const std::exception& e)
-    {
-        throw;
-    }
-}
-
-void CTransformation::calibrate2D(const STrackedObject *in, const float g_dim_x, const float g_dim_y, const float robot_radius, const float robot_height, const float camera_height)
-{
-    /*specific to the pheromone system:
-        compensates the fact, that the calibration patterns are displayed in a lower position
-        than the robots assumes that the camera above the field centre*/
-    float ix = g_dim_x / camera_height * robot_height / 2;
-    float iy = g_dim_y / camera_height * robot_height / 2;
-    // float ix = g_dim_x / (in[0].x + in[1].x + in[2].x + in[3].x) * 4 * off;
-    // float iy = g_dim_y / (in[0].x + in[1].x + in[2].x + in[3].x) * 4 * off;
-
-    /* r[4][2] = {{x1, y1}, {x2, y2}, {x3, y3}, {x4, y4}} */
-    float r[4][2];
-    r[0][0] = robot_radius + ix;
-    r[0][1] = robot_radius + iy;
-    r[1][0] = g_dim_x - robot_radius - ix;
-    r[1][1] = robot_radius + iy;
-    r[2][0] = robot_radius + ix;
-    r[2][1] = g_dim_y - robot_radius - iy;
-    r[3][0] = g_dim_x - robot_radius - ix;
-    r[3][1] = g_dim_y - robot_radius - iy;
-
-    /* o[4][2] = {{x1, y1}, {x2, y2}, {x3, y3}, {x4, y4}} */
-    float o[4][2];
-    for(int i = 0; i < 4; i++)
-    {
-        o[i][0] = -in[i].y / in[i].x;
-        o[i][1] = -in[i].z / in[i].x;
-    }
-
-    cv::Matx<float, 8, 8> est;
-    cv::Matx<float, 8, 1> vec;
-    cv::Matx<float, 8, 1> res;
-    for(int i = 0; i < 4; i++)
-    {
-        est(2 * i, 0) = -o[i][0];
-        est(2 * i, 1) = -o[i][1];
-        est(2 * i, 2) = -1;
-        est(2 * i, 3) = 0;
-        est(2 * i, 4) = 0;
-        est(2 * i, 5) = 0;
-        est(2 * i, 6) = r[i][0] * o[i][0];
-        est(2 * i, 7) = r[i][0] * o[i][1];
-        est(2 * i + 1, 0) = 0;
-        est(2 * i + 1, 1) = 0;
-        est(2 * i + 1, 2) = 0;
-        est(2 * i + 1, 3) = -o[i][0];
-        est(2 * i + 1, 4) = -o[i][1];
-        est(2 * i + 1, 5) = -1;
-        est(2 * i + 1, 6) = r[i][1] * o[i][0];
-        est(2 * i + 1, 7) = r[i][1] * o[i][1];
-        vec(2 * i, 0) = -r[i][0];
-        vec(2 * i + 1, 0) = -r[i][1];
-    }
-    cv::solve(est, vec, res);
-
-    for(int i = 0; i < 8; i++)
-        hom_[i] = res(i);
-    hom_[8] = 1;
-
-    transform_type_ = TRANSFORM_2D;
-    calibrated_ = true;
-}
-
-void CTransformation::calibrate3D(const STrackedObject *o, const float g_dim_x, const float g_dim_y)
-{
-    D3transform_[0] = calibrate3D(o[0], o[1], o[2], g_dim_x, g_dim_y);
-    D3transform_[1] = calibrate3D(o[1], o[0], o[3], g_dim_x, g_dim_y);
-    D3transform_[2] = calibrate3D(o[2], o[3], o[0], g_dim_x, g_dim_y);
-    D3transform_[3] = calibrate3D(o[3], o[2], o[1], g_dim_x, g_dim_y);
-    grid_dim_x_ = g_dim_x;
-    grid_dim_y_ = g_dim_y;
-    transform_type_ = TRANSFORM_3D;
-    calibrated_ = true;
-}
-
-S3DTransform CTransformation::calibrate3D(const STrackedObject &o0, const STrackedObject &o1, const STrackedObject &o2, const float g_dim_x, const float g_dim_y)
-{
-    S3DTransform result;
-    result.orig[0] = o0.x;
-    result.orig[1] = o0.y;
-    result.orig[2] = o0.z;
-
-    // float scale = 1.0;
-    /* v[3] = {x, y, z} */
-    float v0[3] = {o1.x - o0.x, o1.y - o0.y, o1.z - o0.z};
-    /* scale = sqrt(v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2]);
-    v0[0] /= scale;
-    v0[1] /= scale;
-    v0[2] /= scale;*/
-
-    float v1[3] = {o2.x - o0.x, o2.y - o0.y, o2.z - o0.z};
-    /* scale = sqrt(v1[0] * v1[0] + v1[1] * v1[1] + v1[2] * v1[2]);
-    v1[0] /= scale;
-    v1[1] /= scale;
-    v1[2] /= scale;*/
-
-    float v2[3] = {v0[1] * v1[2] - v1[1] * v0[2], v0[2] * v1[0] - v1[2] * v0[0], v0[0] * v1[1] - v1[0] * v0[1]};
-    /* scale = sqrt(v2[0] * v2[0] + v2[1] * v2[1] + v2[2] * v2[2]);
-    v2[0] /= scale;
-    v2[1] /= scale;
-    v2[2] /= scale;*/
-
-    cv::Matx33f m23D(v0[0], v1[0], v2[0],
-                     v0[1], v1[1], v2[1],
-                     v0[2], v1[2], v2[2]);
-    m23D = m23D.inv();
-
-    result.simlar[0] = m23D(0, 0) * g_dim_x;
-    result.simlar[1] = m23D(0, 1) * g_dim_x;
-    result.simlar[2] = m23D(0, 2) * g_dim_x;
-
-    result.simlar[3] = m23D(1, 0) * g_dim_y;
-    result.simlar[4] = m23D(1, 1) * g_dim_y;
-    result.simlar[5] = m23D(1, 2) * g_dim_y;
-
-    result.simlar[6] = m23D(2, 0) * g_dim_x * g_dim_y;
-    result.simlar[7] = m23D(2, 1) * g_dim_x * g_dim_y;
-    result.simlar[8] = m23D(2, 2) * g_dim_x * g_dim_y;
-
-    return result;
 }
 
 SEllipseCenters CTransformation::calcEigen(const float *data)
@@ -501,32 +199,6 @@ SEllipseCenters CTransformation::calcSolutions(const SSegment segment)
     float data[9] = {a, b, d, b, c, e, d, e, f};  // matrix conic coefficients, see 4.2 of [1]
 
     return calcEigen(data);
-}
-
-void CTransformation::transformCoordinates(STrackedObject &obj)
-{
-    // transformation to camera-centric or user-defined coordinate frames
-    switch(transform_type_)
-    {
-        // 3D->2D homography, see 4.4.2 of [1]
-        case TRANSFORM_2D:
-        {
-            transform2D(obj);
-            break;
-        }
-        // camera-centric coordinate frame, see 4.3 and 4.4 of [1]
-        default:
-        case TRANSFORM_NONE:
-        {
-            break;
-        }
-        // user-defined 3D coordinate system, see 4.4.1 of [1]
-        case TRANSFORM_3D:
-        {
-            transform3D(obj);
-            break;
-        }
-    }
 }
 
 void CTransformation::calcOrientation(STrackedObject &obj)

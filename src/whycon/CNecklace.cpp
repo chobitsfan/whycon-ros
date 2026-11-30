@@ -24,7 +24,7 @@ CNecklace::CNecklace(int bits, int samples, int minimalHamming)
         /*check if there is a lower number that could be created by bitshifting it*/
         tempID  = id;
         rotations = 0;
-        int cached [length - 1];
+        int cached [length];
         bool isSymmetrical = false;
         minHam = 1000;
         if (debug) printf("Testing %i\n", tempID);

@@ -32,17 +32,6 @@ typedef struct
     int ID;                     // pattern ID
 } SSegment;
 
-// which transform to use
-typedef enum
-{
-    TRANSFORM_NONE,     //camera-centric
-    TRANSFORM_2D,       //3D->2D homography
-    TRANSFORM_3D,       //3D user-defined - linear combination of four translation/rotation transforms
-    TRANSFORM_4D,       //3D user-defined - full 4x3 matrix
-    TRANSFORM_INV,      //for testing purposes
-    TRANSFORM_NUMBER
-} ETransformType;
-
 typedef struct
 {
     float u, v;                 // real center in the image coords
@@ -63,13 +52,6 @@ typedef struct
     float n[2][3];  // both solutions of marker's surface normal
     float t[2][3];  // both solutions of position vector
 } SEllipseCenters;
-
-// rotation/translation model of the 3D transformation                                                                                                                  
-typedef struct
-{
-    float orig[3];      // translation {x, y, z}
-    float simlar[9];    // rotation description, similarity transformation matrix
-} S3DTransform;
 
 typedef struct
 {
