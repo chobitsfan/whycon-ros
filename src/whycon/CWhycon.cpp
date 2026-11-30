@@ -3,19 +3,18 @@
 namespace whycon
 {
 
-bool CWhycon::getDrawCoords()
-{
-    return draw_coords_;
-}
-
 bool CWhycon::getDrawSegments()
 {
     return draw_segments_;
 }
 
-void CWhycon::setDrawing(bool draw_coords, bool draw_segments)
+int CWhycon::getEvalTime()
 {
-    draw_coords_ = draw_coords;
+    return eval_time_;
+}
+
+void CWhycon::setDrawing(bool draw_segments)
+{
     draw_segments_ = draw_segments;
 
     for(int i = 0; i < num_markers_; i++)
@@ -83,20 +82,6 @@ void CWhycon::processImage(CRawImage *image, std::vector<SMarker> &whycon_detect
             whycon_detections.push_back(current_marker_array_[i]);
         }
     }
-
-    // draw stuff on the GUI
-    if(use_gui_)
-    {
-        image->drawTimeStats(eval_time_, num_found_);
-
-        for(int i = 0; i < num_markers_ && draw_coords_; i++)
-        {
-            if(current_marker_array_[i].valid)
-            {
-                image->drawStats(current_marker_array_[i]);
-            }
-        }
-    }
 }
 
 // cleaning up
@@ -108,8 +93,8 @@ CWhycon::~CWhycon()
 }
 
 CWhycon::CWhycon() :
-    draw_coords_(true)
-    , draw_segments_(false)
+    draw_segments_(false)
+    , eval_time_(0)
 {
 }
 
@@ -146,10 +131,9 @@ void CWhycon::updateCameraInfo(std::vector<float> &intrinsic_mat, std::vector<fl
     trans_->updateCameraParams(intrinsic_mat, distortion_coeffs);
 }
 
-void CWhycon::init(float circle_diam, bool use_gui, int id_b, int id_s, int ham_dist, int markers, int img_w, int img_h)
+void CWhycon::init(float circle_diam, int id_b, int id_s, int ham_dist, int markers, int img_w, int img_h)
 {
     circle_diameter_ = circle_diam;
-    use_gui_ = use_gui;
     id_bits_ = id_b;
     id_samples_ = id_s;
     hamming_dist_ = ham_dist;

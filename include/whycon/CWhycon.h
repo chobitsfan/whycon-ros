@@ -39,21 +39,18 @@ class CWhycon {
         CWhycon();
         ~CWhycon();
         
-        void init(float circle_diam, bool use_gui, int id_b, int id_s, int ham_dist, int markers, int img_w, int img_h);
-        void setDrawing(bool draw_coords, bool draw_segments);
+        void init(float circle_diam, int id_b, int id_s, int ham_dist, int markers, int img_w, int img_h);
+        void setDrawing(bool draw_segments);
         void updateConfiguration(bool id, float diam, int markers, int size, double ict, double fct, double art, double cdtr, double cdta);
         void updateCameraInfo(std::vector<float> &intrinsic_mat, std::vector<float> &distortion_coeffs);
         void processImage(CRawImage *image, std::vector<SMarker> &whycon_detections);
-        bool getDrawCoords();
         bool getDrawSegments();
+        int getEvalTime();
 
     private:
 
-        // GUI-related stuff
-        bool use_gui_;          // whether use graphic interface
-        bool draw_coords_;      // draw coordinates at the marker's positions
         bool draw_segments_;    // draw segmentation outcome
-        int eval_time_;         // time required to detect the patterns
+        int eval_time_;         // time required to detect the patterns [us]
 
         CTransformation *trans_;    // transformation instance
         CNecklace *decoder_;        // instance to decode marker's ID

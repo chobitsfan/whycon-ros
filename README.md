@@ -36,7 +36,7 @@ If you decide to use this software for your research, please cite <i>WhyCon</i> 
 
 #### Build
 
-Requires a C++11 compiler, CMake and OpenCV. ROS is not needed.
+Requires a C++11 compiler and CMake. ROS and OpenCV are not needed.
 ```
 cmake -S . -B build
 cmake --build build -j
@@ -53,13 +53,13 @@ e.g.
 ./build/whycon --circle_diameter 0.122 --id_bits 4 etc/camera.csv input.pgm output.pgm
 ```
 
-- `camera.csv` - camera intrinsics and distortion coefficients ("plumb bob" model), two lines, see <a href="etc/camera.csv">etc/camera.csv</a>. The values in that file are placeholders, replace them with those of your camera.
+- `camera.csv` - camera intrinsics and distortion coefficients ("plumb bob" model), two lines, see <a href="etc/camera.csv">etc/camera.csv</a>. The values in that file belong to one particular camera, replace them with those of your camera.
 ```
 fx, fy, cx, cy
 k1, k2, p1, p2, k3
 ```
 - `input.pgm` - 8-bit grayscale (mono8) image, binary PGM (`P5`, max value 255), raw without distortion correction
-- `output.pgm` - the same image with drawn detections, mono8 PGM. Position (x, y, z) is drawn below each marker, ID and Euler angles (roll, pitch, yaw) on the line below it. The white inside of each detected marker is filled black.
+- `output.pgm` - the same image with drawn detections, mono8 PGM. The white inside of each detected marker is filled black and the samples of its ID are marked. Text is not drawn until the [drawing slots](#drawing-slots) are implemented.
 
 If using patterns without encoded ID, use the option `--no_identify`!
 
@@ -97,6 +97,15 @@ id,u,v,size,x,y,z,qx,qy,qz,qw,roll,pitch,yaw,angle
 
 The exit code is 0 on success (even if there is no marker in the image), 1 if a file cannot be read or written and 2 on invalid arguments.
 
+#### Drawing slots
+
+Text and rectangle drawing is left empty in <a href="src/whycon_c/main.cpp">src/whycon_c/main.cpp</a>. Fill in the bodies of these functions to get the annotations, they are already called with the right text and positions:
+- `getTextSize` - width and height of a text in pixels, used for the layout
+- `drawText` - draw a text, its top left corner is given
+- `drawRectangle` - draw a filled rectangle
+
+The annotations are the number of markers and the detection time in the top left corner, position (x, y, z) below each marker, and ID with Euler angles (roll, pitch, yaw) on the line below it.
+
 #### Generating tags with ID
 
 1. see [whycode-gen](https://github.com/jiriUlr/whycode-gen)
@@ -115,7 +124,7 @@ Please, see the <a href="LICENSE">LICENSE</a> file.
 
 ### <a name="dependencies">Dependencies</a>
 
-- OpenCV (modules core, imgproc and calib3d)
+- C++11 standard library, there are no external dependencies
 
 ### References
 1. J. Ulrich, A. Alsayed et al.: **[Towards fast fiducial marker with full 6 DOF pose estimation](https://dl.acm.org/doi/abs/10.1145/3477314.3507043)**. Symposium on Applied Computing, 2022. [[bibtex](https://gist.github.com/jiriUlr/7d333e90c43e6b41c79e5150c7a59267)].

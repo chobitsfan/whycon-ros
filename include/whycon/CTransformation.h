@@ -11,7 +11,6 @@
 #define WHYCON__CTRANSFORMATION_H
 
 #include <vector>
-#include <opencv2/core.hpp>
 
 #include "whycon/SStructDefs.h"
 
@@ -60,8 +59,8 @@ class CTransformation
 
         float circle_diameter_;     // outer circle diameter [m]
 
-        cv::Mat intrinsic_mat_;         // camera intrinsic matrix
-        cv::Mat distortion_coeffs_;     // camera distortion parameters
+        float fx_, fy_, cx_, cy_;   // camera intrinsics
+        float dist_[5];             // camera distortion parameters k1, k2, p1, p2, k3
 };
 
 } // namespace whycon

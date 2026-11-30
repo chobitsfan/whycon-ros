@@ -9,17 +9,88 @@
 
 #include <cstdio>
 #include <cmath>
-#include <opencv2/calib3d.hpp>
+#include <algorithm>
 
 #include "whycon/CTransformation.h"
 
 namespace whycon
 {
 
+/* scale the vector to unit length, zero vector stays zero */
+static void normalizeVec(float v[3])
+{
+    const double norm = std::sqrt((double)v[0] * v[0] + (double)v[1] * v[1] + (double)v[2] * v[2]);
+    for(int i = 0; i < 3; i++)
+        v[i] = norm > 1e-15 ? v[i] / norm : 0;
+}
+
+/* eigenvalues (descending) and eigenvectors (rows of vec) of a symmetric 3x3 matrix, Jacobi method */
+static void eigenSymmetric(const float *data, float val[3], float vec[3][3])
+{
+    double a[3][3];
+    double v[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};     // eigenvectors in columns
+    for(int i = 0; i < 9; i++)
+        a[i / 3][i % 3] = data[i];
+
+    for(int sweep = 0; sweep < 30; sweep++)
+    {
+        const double off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
+        const double diag = a[0][0] * a[0][0] + a[1][1] * a[1][1] + a[2][2] * a[2][2];
+        if(off <= 1e-32 * diag)
+            break;
+
+        for(int p = 0; p < 2; p++)
+        {
+            for(int q = p + 1; q < 3; q++)
+            {
+                if(a[p][q] == 0)
+                    continue;
+
+                // rotation which zeroes a[p][q]
+                const double theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+                const double t = (theta >= 0 ? 1.0 : -1.0) / (std::fabs(theta) + std::sqrt(theta * theta + 1.0));
+                const double c = 1.0 / std::sqrt(t * t + 1.0);
+                const double s = t * c;
+
+                for(int k = 0; k < 3; k++)
+                {
+                    const double akp = a[k][p], akq = a[k][q];
+                    a[k][p] = c * akp - s * akq;
+                    a[k][q] = s * akp + c * akq;
+                }
+                for(int k = 0; k < 3; k++)
+                {
+                    const double apk = a[p][k], aqk = a[q][k];
+                    a[p][k] = c * apk - s * aqk;
+                    a[q][k] = s * apk + c * aqk;
+                }
+                for(int k = 0; k < 3; k++)
+                {
+                    const double vkp = v[k][p], vkq = v[k][q];
+                    v[k][p] = c * vkp - s * vkq;
+                    v[k][q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+
+    int order[3] = {0, 1, 2};
+    if(a[order[0]][order[0]] < a[order[1]][order[1]]) std::swap(order[0], order[1]);
+    if(a[order[1]][order[1]] < a[order[2]][order[2]]) std::swap(order[1], order[2]);
+    if(a[order[0]][order[0]] < a[order[1]][order[1]]) std::swap(order[0], order[1]);
+
+    for(int i = 0; i < 3; i++)
+    {
+        val[i] = a[order[i]][order[i]];
+        for(int k = 0; k < 3; k++)
+            vec[i][k] = v[k][order[i]];
+    }
+}
+
 CTransformation::CTransformation(float circle_diam) :
     circle_diameter_(circle_diam)
-    , intrinsic_mat_(cv::Mat::eye(3,3, CV_32FC1))
-    , distortion_coeffs_(cv::Mat::zeros(1,5, CV_32FC1))
+    , fx_(1), fy_(1), cx_(0), cy_(0)
+    , dist_()
 {
 }
 
@@ -35,58 +106,74 @@ void CTransformation::setCircleDiameter(const float circle_diam)
 void CTransformation::updateCameraParams(const std::vector<float> &intri, const std::vector<float> &dist)
 {
     for(int i = 0; i < 5; i++)
-        distortion_coeffs_.at<float>(i) = dist[i];
+        dist_[i] = dist[i];
 
-    for(int i = 0; i < 3; i++)
-    {
-        for(int j = 0; j < 3; j++)
-            intrinsic_mat_.at<float>(i, j) = intri[3 * i + j];
-    }
+    fx_ = intri[0];
+    cx_ = intri[2];
+    fy_ = intri[4];
+    cy_ = intri[5];
 }
 
 void CTransformation::reTransformXY(float &x, float &y, float &z)
 {
-    static cv::Mat coords = cv::Mat(3, 1, CV_32FC1);
-    static cv::Mat result = cv::Mat(2, 1, CV_32FC1);
+    const double iz = z != 0 ? 1.0 / z : 1.0;
+    const double xn = x * iz;
+    const double yn = y * iz;
 
-    coords.at<float>(0) = x;
-    coords.at<float>(1) = y;
-    coords.at<float>(2) = z;
+    // "plumb bob" distortion model
+    const double k1 = dist_[0], k2 = dist_[1], p1 = dist_[2], p2 = dist_[3], k3 = dist_[4];
+    const double r2 = xn * xn + yn * yn;
+    const double radial = 1.0 + ((k3 * r2 + k2) * r2 + k1) * r2;
+    const double xd = xn * radial + 2.0 * p1 * xn * yn + p2 * (r2 + 2.0 * xn * xn);
+    const double yd = yn * radial + p1 * (r2 + 2.0 * yn * yn) + 2.0 * p2 * xn * yn;
 
-    cv::projectPoints(coords, cv::Mat::zeros(3, 1, CV_32FC1), cv::Mat::zeros(3, 1, CV_32FC1), intrinsic_mat_, distortion_coeffs_, result);
-
-    x = result.at<float>(0);
-    y = result.at<float>(1);
+    x = xd * fx_ + cx_;
+    y = yd * fy_ + cy_;
     z = 0;
 }
 
 void CTransformation::transformXY(float &x, float &y)
 {
-    static cv::Mat coords = cv::Mat(2, 1, CV_32FC1);
-    static cv::Mat result = cv::Mat(2, 1, CV_32FC1);
+    const double k1 = dist_[0], k2 = dist_[1], p1 = dist_[2], p2 = dist_[3], k3 = dist_[4];
+    const double xd = (x - (double)cx_) / fx_;
+    const double yd = (y - (double)cy_) / fy_;
+    double xn = xd;
+    double yn = yd;
 
-    coords.at<float>(0) = x;
-    coords.at<float>(1) = y;
+    // inverse of the distortion by fixed-point iteration
+    for(int i = 0; i < 5; i++)
+    {
+        const double r2 = xn * xn + yn * yn;
+        const double inv_radial = 1.0 / (1.0 + ((k3 * r2 + k2) * r2 + k1) * r2);
+        if(inv_radial < 0)
+        {
+            // too far from the image centre for the model, leave the point distorted
+            xn = xd;
+            yn = yd;
+            break;
+        }
+        const double dx = 2.0 * p1 * xn * yn + p2 * (r2 + 2.0 * xn * xn);
+        const double dy = p1 * (r2 + 2.0 * yn * yn) + 2.0 * p2 * xn * yn;
+        xn = (xd - dx) * inv_radial;
+        yn = (yd - dy) * inv_radial;
+    }
 
-    cv::undistortPoints(coords, result, intrinsic_mat_, distortion_coeffs_);
-
-    x = result.at<float>(0);
-    y = result.at<float>(1);
+    x = xn;
+    y = yn;
 }
 
 SEllipseCenters CTransformation::calcEigen(const float *data)
 {
-    SEllipseCenters result;
-    cv::Matx31f val;
-    cv::Matx33f vec;
-    cv::Matx33f in(data);
+    SEllipseCenters result = SEllipseCenters();
+    float val[3];
+    float vec[3][3];
 
-    cv::eigen(in, val, vec);
+    eigenSymmetric(data, val, vec);
 
     // eigenvalues
-    float L0 = val(0);
-    float L1 = val(1);
-    float L2 = val(2);
+    float L0 = val[0];
+    float L1 = val[1];
+    float L2 = val[2];
 
     // eigenvectors
     int V0 = 0;
@@ -94,13 +181,13 @@ SEllipseCenters CTransformation::calcEigen(const float *data)
 
     // partial calculation
     float c0 = std::sqrt((L0 - L1) / (L0 - L2));
-    float c0x = c0 * vec(V0, 0);
-    float c0y = c0 * vec(V0, 1);
-    float c0z = c0 * vec(V0, 2);
+    float c0x = c0 * vec[V0][0];
+    float c0y = c0 * vec[V0][1];
+    float c0z = c0 * vec[V0][2];
     float c1 = std::sqrt((L1 - L2) / (L0 - L2));
-    float c1x = c1 * vec(V2, 0);
-    float c1y = c1 * vec(V2, 1);
-    float c1z = c1 * vec(V2, 2);
+    float c1x = c1 * vec[V2][0];
+    float c1y = c1 * vec[V2][1];
+    float c1z = c1 * vec[V2][2];
     float c2 = circle_diameter_ / std::sqrt(-L0 * L2) / 2.0;
 
     // sign arrays
@@ -118,7 +205,7 @@ SEllipseCenters CTransformation::calcEigen(const float *data)
         t2 = s2[i] * c2 * (s0[i] * L2 * c0z + s1[i] * L0 * c1z);
 
         // restrictions on orientations
-        if(n2 > 0 && t2 > 0)
+        if(n2 > 0 && t2 > 0 && idx < 2)
         {
             n0 = s0[i] * c0x + s1[i] * c1x;
             n1 = s0[i] * c0y + s1[i] * c1y;
@@ -211,23 +298,18 @@ void CTransformation::calcOrientation(STrackedObject &obj)
 // https://en.wikipedia.org/wiki/Quaternion#Hamilton_product
 void CTransformation::calcQuaternion(STrackedObject &obj)
 {
-    // cv::Vec3f initial_norm(0.0, 0.0, 1.0);
-    // cv::Vec3f final_norm(obj.n0, obj.n1, obj.n2);
-    cv::Vec3f initial_norm(1.0, 0.0, 0.0);
-    cv::Vec3f final_norm(obj.n2, -obj.n0, -obj.n1);
-    cv::normalize(final_norm, final_norm);
+    // rotation from the initial normal (1, 0, 0) to the final one
+    float final_norm[3] = {obj.n2, -obj.n0, -obj.n1};
+    normalizeVec(final_norm);
 
-    cv::Vec3f axis_vec = final_norm.cross(initial_norm);
-    cv::normalize(axis_vec, axis_vec);
+    // final_norm x initial_norm
+    float axis_vec[3] = {0, final_norm[2], -final_norm[1]};
+    normalizeVec(axis_vec);
 
     // std::printf("final_norm %f %f %f\n", final_norm[0], final_norm[1], final_norm[2]);
     // std::printf("axis_vec %f %f %f\n", axis_vec[0], axis_vec[1], axis_vec[2]);
 
-    float dot_pro = final_norm.dot(initial_norm);
-    // if(dot_pro > 1)
-    //     dot_pro = 1;
-    // else if(dot_pro < -1)
-    //     dot_pro = -1;
+    float dot_pro = std::max(-1.0f, std::min(1.0f, final_norm[0]));
     float rot_angle = -std::acos(dot_pro);
     // std::printf("rot_angle %f\n", rot_angle);
 

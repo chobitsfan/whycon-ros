@@ -249,6 +249,63 @@ void savePgm(const std::string &path, const SImage &image)
         throw std::runtime_error("cannot write image '" + path + "'");
 }
 
+/*
+ * Drawing slots
+ *
+ * Empty on purpose, fill in the bodies to draw into the mono8 image. The pixel at column x and
+ * row y is image.data[y * image.width + x]. Coordinates may lie outside of the image, so clip them.
+ */
+
+// size of the text in pixels, it is used to place the text
+void getTextSize(const std::string &text, int &width, int &height)
+{
+    (void)text;
+    width = 0;
+    height = 0;
+}
+
+// draw the text, x and y is its top left corner
+void drawText(SImage &image, const std::string &text, int x, int y)
+{
+    (void)image; (void)text; (void)x; (void)y;
+}
+
+// draw a rectangle filled with the value, x and y is its top left corner
+void drawRectangle(SImage &image, int x, int y, int width, int height, unsigned char value)
+{
+    (void)image; (void)x; (void)y; (void)width; (void)height; (void)value;
+}
+
+// number of markers and time of detection in the top left corner
+void drawTimeStats(SImage &image, int eval_time, size_t num_markers)
+{
+    char text[100];
+    std::snprintf(text, sizeof(text), "Found %i markers in %.3f ms", static_cast<int>(num_markers), eval_time / 1000.0);
+
+    int width, height;
+    getTextSize(text, width, height);
+    drawRectangle(image, 0, 0, width, height, 0);
+    drawText(image, text, 0, 0);
+}
+
+// position, ID and orientation in two lines below the marker, shifted to stay inside of the image
+void drawStats(SImage &image, const whycon::SMarker &marker)
+{
+    char text[2][100];
+    std::snprintf(text[0], sizeof(text[0]), "%.3f %.3f %.3f", marker.obj.x, marker.obj.y, marker.obj.z);
+    std::snprintf(text[1], sizeof(text[1]), "%02i %.3f %.3f %.3f", marker.seg.ID, marker.obj.roll, marker.obj.pitch, marker.obj.yaw);
+
+    const int gap = 5;
+    int width[2], height[2];
+    getTextSize(text[0], width[0], height[0]);
+    getTextSize(text[1], width[1], height[1]);
+
+    const int x = std::max(0, std::min(marker.seg.minx - 30, image.width - std::max(width[0], width[1])));
+    const int y = std::max(0, std::min(marker.seg.maxy + 2, image.height - height[0] - gap - height[1]));
+    drawText(image, text[0], x, y);
+    drawText(image, text[1], x, y + height[0] + gap);
+}
+
 void detect(const SOptions &opt, const std::vector<float> &intrinsic_mat, const std::vector<float> &distortion_coeffs,
             const SImage &input, SImage &output, std::vector<whycon::SMarker> &markers)
 {
@@ -256,17 +313,18 @@ void detect(const SOptions &opt, const std::vector<float> &intrinsic_mat, const 
     std::vector<float> dist = distortion_coeffs;
 
     whycon::CWhycon whycon;
-    whycon.init(opt.circle_diameter, true, opt.id_bits, opt.id_samples, opt.hamming_dist,
+    whycon.init(opt.circle_diameter, opt.id_bits, opt.id_samples, opt.hamming_dist,
                 opt.num_markers, input.width, input.height);
     whycon.updateCameraInfo(intri, dist);
     whycon.updateConfiguration(opt.identify, opt.circle_diameter, opt.num_markers, opt.min_size,
                                opt.initial_circularity_tolerance, opt.final_circularity_tolerance,
                                opt.area_ratio_tolerance, opt.center_distance_tolerance_ratio,
                                opt.center_distance_tolerance_abs);
-    whycon.setDrawing(true, opt.draw_segments);
+    whycon.setDrawing(opt.draw_segments);
 
     // WhyCon tracks markers in a video and adapts its thresholds from frame to frame, so a single
     // image is processed repeatedly and the last of the passes with the most markers is the result
+    int eval_time = 0;
     output.data.clear();
     markers.clear();
     whycon::CRawImage image(input.width, input.height);
@@ -282,11 +340,16 @@ void detect(const SOptions &opt, const std::vector<float> &intrinsic_mat, const 
         if(found.size() >= markers.size())
         {
             markers = found;
+            eval_time = whycon.getEvalTime();
             output.width = image.width_;
             output.height = image.height_;
             output.data.assign(image.data_, image.data_ + image.size_);
         }
     }
+
+    drawTimeStats(output, eval_time, markers.size());
+    for(size_t i = 0; i < markers.size(); i++)
+        drawStats(output, markers[i]);
 }
 
 void printMarkers(const std::vector<whycon::SMarker> &markers)

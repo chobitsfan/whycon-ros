@@ -9,8 +9,6 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O3 -g")
 
-find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d)
-
 add_executable(whycon
     src/whycon_c/main.cpp
     src/whycon/CWhycon.cpp
@@ -21,5 +19,4 @@ add_executable(whycon
     src/whycon/CNecklace.cpp
     )
 
-target_include_directories(whycon PRIVATE include ${OpenCV_INCLUDE_DIRS})
-target_link_libraries(whycon ${OpenCV_LIBS})
+target_include_directories(whycon PRIVATE include)
