@@ -36,12 +36,12 @@ If you decide to use this software for your research, please cite <i>WhyCon</i> 
 
 #### Build
 
-Requires a C++11 compiler and CMake. ROS and OpenCV are not needed.
+Requires a C11 compiler and CMake. ROS and OpenCV are not needed.
 ```
 cmake -S . -B build
 cmake --build build -j
 ```
-The result is a single executable `build/whycon`, its source is <a href="src/whycon_c/main.cpp">src/whycon_c/main.cpp</a>.
+The result is a single executable `build/whycon`, its source is <a href="src/whycon_c/main.c">src/whycon_c/main.c</a>.
 
 #### Run
 
@@ -73,7 +73,7 @@ If using patterns without encoded ID, use the option `--no_identify`!
 | `--hamming_dist <n>` | 1 | Hamming distance of ID code, has to match the generated tags |
 | `--num_markers <n>` | 5 | max number of markers to detect |
 | `--min_size <px>` | 30 | min size of marker |
-| `--initial_circularity_tolerance <%>` | 100 | initial circularity test tolerance |
+| `--initial_circularity_tolerance <%>` | 100 | no effect, the test is disabled |
 | `--final_circularity_tolerance <%>` | 2 | final circularity test tolerance |
 | `--area_ratio_tolerance <%>` | 40 | tolerance of black and white area ratios |
 | `--center_distance_tolerance_ratio <%>` | 10 | concentricity test ratio |
@@ -99,12 +99,20 @@ The exit code is 0 on success (even if there is no marker in the image), 1 if a 
 
 #### Drawing slots
 
-Text and rectangle drawing is left empty in <a href="src/whycon_c/main.cpp">src/whycon_c/main.cpp</a>. Fill in the bodies of these functions to get the annotations, they are already called with the right text and positions:
-- `getTextSize` - width and height of a text in pixels, used for the layout
-- `drawText` - draw a text, its top left corner is given
-- `drawRectangle` - draw a filled rectangle
+Text and rectangle drawing is left empty in <a href="src/whycon_c/main.c">src/whycon_c/main.c</a>. Fill in the bodies of these functions to get the annotations, they are already called with the right text and positions:
+- `get_text_size` - width and height of a text in pixels, used for the layout
+- `draw_text` - draw a text, its top left corner is given
+- `draw_rectangle` - draw a filled rectangle
 
 The annotations are the number of markers and the detection time in the top left corner, position (x, y, z) below each marker, and ID with Euler angles (roll, pitch, yaw) on the line below it.
+
+#### Use as a library
+
+The detector in <a href="src/whycon">src/whycon</a> is plain C without dynamic allocation and I/O, so that it can be built into a firmware. See <a href="include/whycon/whycon.h">whycon.h</a>, it is the only header to include.
+- Memory is provided by the caller. For a 640x400 image it is 1250 KB of work memory (5 bytes per pixel), which may be allocated again for each frame, and 12 KB of state with the default options.
+- The image is only read. Drawing into an overlay is optional.
+- Call `whycon_process` once for each frame of a video. Markers are tracked and thresholds are adapted between frames, so it may take several frames to find a marker for the first time.
+- It builds without warnings with `-Wdouble-promotion -Wfloat-conversion -fsingle-precision-constant`. Double precision is used only to calculate the pose from an ellipse.
 
 #### Generating tags with ID
 
@@ -124,7 +132,7 @@ Please, see the <a href="LICENSE">LICENSE</a> file.
 
 ### <a name="dependencies">Dependencies</a>
 
-- C++11 standard library, there are no external dependencies
+- C11 standard library, there are no external dependencies
 
 ### References
 1. J. Ulrich, A. Alsayed et al.: **[Towards fast fiducial marker with full 6 DOF pose estimation](https://dl.acm.org/doi/abs/10.1145/3477314.3507043)**. Symposium on Applied Computing, 2022. [[bibtex](https://gist.github.com/jiriUlr/7d333e90c43e6b41c79e5150c7a59267)].
