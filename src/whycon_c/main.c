@@ -63,6 +63,7 @@ static void print_usage(const char *name)
         "  --hamming_dist <n>                     Hamming distance of ID code (1)\n"
         "  --num_markers <n>                      max number of markers to detect (5)\n"
         "  --min_size <px>                        min size of marker (30)\n"
+        "  --max_diameter <px>                    max width and height of marker, 0 is no limit (0)\n"
         "  --initial_circularity_tolerance <%%>    (100), no effect, the test is disabled\n"
         "  --final_circularity_tolerance <%%>      (2)\n"
         "  --area_ratio_tolerance <%%>             (40)\n"
@@ -99,6 +100,7 @@ static bool parse_options(int argc, char *argv[], options_t *opt)
         {"--hamming_dist", 1, 12, &cfg->hamming_dist, NULL},
         {"--num_markers", 1, WHYCON_MAX_MARKERS, &cfg->num_markers, NULL},
         {"--min_size", 10, 1000, &cfg->min_size, NULL},
+        {"--max_diameter", 0, WHYCON_MAX_IMAGE_DIM, &cfg->max_diameter, NULL},
         {"--initial_circularity_tolerance", 0, 100, NULL, &ignored},
         {"--final_circularity_tolerance", 0, 100, NULL, &cfg->final_circularity_tolerance},
         {"--area_ratio_tolerance", 0, 200, NULL, &cfg->area_ratio_tolerance},

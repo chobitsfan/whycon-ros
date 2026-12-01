@@ -73,6 +73,7 @@ If using patterns without encoded ID, use the option `--no_identify`!
 | `--hamming_dist <n>` | 1 | Hamming distance of ID code, has to match the generated tags |
 | `--num_markers <n>` | 5 | max number of markers to detect |
 | `--min_size <px>` | 30 | min size of marker |
+| `--max_diameter <px>` | 0 | max width and height of marker in the image, 0 is no limit. Larger markers are not found, but the search of an image without markers is several times faster, because large dark areas are skipped. Set it 20-30 % above the size of the marker at the closest distance, approx. `fx * circle_diameter / distance`. |
 | `--initial_circularity_tolerance <%>` | 100 | no effect, the test is disabled |
 | `--final_circularity_tolerance <%>` | 2 | final circularity test tolerance |
 | `--area_ratio_tolerance <%>` | 40 | tolerance of black and white area ratios |
