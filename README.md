@@ -109,7 +109,7 @@ The annotations are the number of markers and the detection time in the top left
 #### Use as a library
 
 The detector in <a href="src/whycon">src/whycon</a> is plain C without dynamic allocation and I/O, so that it can be built into a firmware. See <a href="include/whycon/whycon.h">whycon.h</a>, it is the only header to include.
-- Memory is provided by the caller. For a 640x400 image it is 1250 KB of work memory (5 bytes per pixel), which may be allocated again for each frame, and 12 KB of state with the default options.
+- Memory is provided by the caller. For a 640x400 image it is 250 KB of work memory (1 byte per pixel), which may be allocated again for each frame, and 12 KB of state with the default options.
 - The image is only read. Drawing into an overlay is optional.
 - Call `whycon_process` once for each frame of a video. Markers are tracked and thresholds are adapted between frames, so it may take several frames to find a marker for the first time.
 - It builds without warnings with `-Wdouble-promotion -Wfloat-conversion -fsingle-precision-constant`. Double precision is used only to calculate the pose from an ellipse.
